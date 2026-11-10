@@ -138,7 +138,13 @@ class User(SQLModel, table=True):
 class Tenant(SQLModel, table=True):
     __tablename__ = "tenants"
      
-    tenant_id: UUID = Field(default_factory=future_uuid.uuid7, primary_key=True, index=True, nullable=False) 
+    tenant_id: UUID = Field(
+        default_factory=future_uuid.uuid7, 
+        primary_key=True, 
+        index=True, 
+        nullable=False
+    ) 
+    
     name: str = Field(max_length=255, index=True)
     type: str = Field(default="personal", max_length=25)
     
@@ -550,7 +556,12 @@ class AuditLog(SQLModel, table=True):
 class CargoRequest(SQLModel, TenantScopedMixin, table=True):
     __tablename__ = "cargo_requests"
 
-    request_id: UUID = Field(default_factory=future_uuid.uuid7, primary_key=True, index=True, nullable=False) 
+    request_id: UUID = Field(
+        default_factory=future_uuid.uuid7, 
+        primary_key=True, 
+        index=True,
+        nullable=False
+    ) 
     
     origin: str = Field(max_length=150, nullable=False)
     dest: str = Field(max_length=150, nullable=False)
@@ -575,6 +586,8 @@ class CargoRequest(SQLModel, TenantScopedMixin, table=True):
     processing_token: Optional[str] = Field(default=None, max_length=100)
     processing_started_at: Optional[datetime] = Field(default=None)
     processing_lease_expires_at: Optional[datetime] = Field(default=None)
+    
+    next_message_sequence: int = Field(default=1, ge=1)
 
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: datetime = Field(
@@ -663,7 +676,7 @@ class CargoMessage(SQLModel, TenantScopedMixin, table=True):
     # primary key
     message_id:  Optional[int] = Field(default=None, primary_key=True)
     
-    # associated cargo request
+    # associated cargo request(foreign-key)
     request_id: UUID = Field(foreign_key="cargo_requests.request_id", nullable=False, index=True)
 
     # message role

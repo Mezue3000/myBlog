@@ -119,9 +119,7 @@ async def save_cargo_message(
         next_sequence = result.scalar_one_or_none()
 
         if next_sequence is None:
-            raise ValueError(
-                "Cargo request not found"
-            )
+            raise ValueError("Cargo request not found")
 
         sequence_number = next_sequence - 1
 
