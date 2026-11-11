@@ -3,9 +3,9 @@ from dataclasses import dataclass
 from uuid import UUID
 from typing import Any, Optional
 from pydantic_ai import Agent
-from app.services.cargo_map.llm_models import resilient_model
+from server.app.services.cargo_map.cargo_models import resilient_model
 from app.schemas.cargo_map.cargo_output import CargoIntakeOutput
-
+from app.services.cargo_map.guardrails import build_cargo_guardrails 
 
 
 
@@ -44,10 +44,16 @@ class AgentDeps:
 
 
 
-# agent declaration
-cargo_intake_agent = Agent(
-    model=resilient_model,
-    deps_type=AgentDeps,
-    output_type=CargoIntakeOutput,
-    retries=2
-)
+
+def create_cargo_intake_agent(step_store):
+
+    cargo_intake_agent = Agent(
+        model=resilient_model,
+        deps_type=AgentDeps,
+        output_type=CargoIntakeOutput,
+        retries=2,
+        capabilities=build_cargo_guardrails(step_store)
+    )
+
+    return cargo_intake_agent
+
