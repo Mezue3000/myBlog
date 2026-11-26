@@ -1,5 +1,5 @@
-# import guardrails
-from app.utility.cargo_map.guardrails import (
+# import security guardrails
+from server.app.utility.cargo_map.algorithm1.guardrails import (
     cargo_input_guardrail,
     cargo_output_guardrail_capability,
     cargo_tool_guardrail,

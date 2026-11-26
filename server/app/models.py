@@ -580,6 +580,7 @@ class CargoRequest(SQLModel, TenantScopedMixin, table=True):
     has_dims: bool = Field(default=False, nullable=False)
     is_volumetric_estimated: bool = Field(default=False, nullable=False)
     needs_dims_confirmation: bool = Field(default=False, nullable=False)
+    dimensions_source: str = Field(default="unknown", max_length=20)
     status: str = Field(default="INTAKE", max_length=50, nullable=False)
     
     # agent processing control
@@ -636,8 +637,8 @@ class CargoMessage(SQLModel, TenantScopedMixin, table=True):
         ForeignKeyConstraint(
             ["tenant_id", "request_id"],
             [
-                "cargo_request.tenant_id",
-                "cargo_request.request_id"
+                "cargo_requests.tenant_id",
+                "cargo_requests.request_id"
             ],
             ondelete="CASCADE"
         ),

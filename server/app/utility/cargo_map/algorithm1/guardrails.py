@@ -13,11 +13,10 @@ from pydantic_ai_harness import (
 from pydantic_ai_harness.repair_tool_arguments import RepairToolArguments
 from pydantic_ai_harness.guardrails import ToolCallInfo
 from pydantic_ai_harness.guardrails.detectors import redact_secrets, blocked_keywords, for_tool_result_text
-from app.services.cargo_map.agent import AgentDeps
+from server.app.services.cargo_map.algorithm1.agents import AgentDeps
 from app.schemas.cargo_map.cargo_output import CargoIntakeOutput
 import hashlib
 from uuid import UUID
-
 
 
 

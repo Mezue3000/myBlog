@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
-
+from app.services.cargo_map.algorithm1.cargo_intake_service import CargoRequestLeaseLostError
 
 
 
@@ -74,7 +74,7 @@ async def save_cargo_message(
     db: AsyncSession,
     idempotency_key: Optional[str] = None,
     message_metadata: Optional[dict] = None
-) -> CargoMessage:
+) -> tuple[CargoMessage, bool]:
 
     try:
 
@@ -115,7 +115,6 @@ async def save_cargo_message(
         )
 
         result = await db.execute(statement)
-
         next_sequence = result.scalar_one_or_none()
 
         if next_sequence is None:
@@ -173,16 +172,16 @@ async def acquire_request_lease(
     tenant_id: UUID,
     request_id: UUID,
     db: AsyncSession,
-    lease_duration: int = 120
+    lease_seconds: int = 300
 ) -> Optional[str]:
 
     try:
 
         now = datetime.now(timezone.utc)
 
-        lease_token = str(uuid4())
+        processing_token = str(uuid4())
 
-        expires_at = now + timedelta(seconds=lease_duration)
+        expires_at = now + timedelta(seconds=lease_seconds)
 
         statement = (
             update(CargoRequest)
@@ -191,24 +190,22 @@ async def acquire_request_lease(
                 CargoRequest.request_id == request_id,
 
                 or_(
-                    CargoRequest.processing_lease_token.is_(None),
-                    CargoRequest.processing_lease_expires_at <= now
+                    CargoRequest.processing_token.is_(None),
+                    CargoRequest.processing_expires_at <= now
                 )
             )
             .values(
-                processing_lease_token=lease_token,
+                processing_token=processing_token, 
                 processing_started_at=now,
-                processing_lease_expires_at=expires_at
+                processing_expires_at=expires_at
             )
             .returning(CargoRequest.request_id)
         )
 
         result = await db.execute(statement)
-
         acquired = result.scalar_one_or_none()
 
         if acquired is None:
-
             logger.warning(
                 "Cargo request is already being processed",
                 extra={
@@ -224,14 +221,13 @@ async def acquire_request_lease(
             extra={
                 "tenant_id": tenant_id,
                 "request_id": request_id,
-                "lease_token": lease_token
+                "lease_token": lease_seconds
             }
         )
 
-        return lease_token
+        return lease_seconds
 
     except Exception:
-
         logger.exception(
             "Failed to acquire cargo request lease",
             extra={
@@ -262,10 +258,10 @@ async def release_request_lease(
             .where(
                 CargoRequest.tenant_id == tenant_id,
                 CargoRequest.request_id == request_id,
-                CargoRequest.processing_lease_token == lease_token
+                CargoRequest.processing_token == lease_token
             )
             .values(
-                processing_lease_token=None,
+                processing_token=None,
                 processing_lease_expires_at=None,
                 processing_started_at=None
             )
@@ -273,11 +269,9 @@ async def release_request_lease(
         )
 
         result = await db.execute(statement)
-
         released = result.scalar_one_or_none()
 
         if released is None:
-
             logger.warning(
                 "Cargo request lease could not be released",
                 extra={
@@ -299,7 +293,6 @@ async def release_request_lease(
         return True
 
     except Exception:
-
         logger.exception(
             "Failed to release cargo request lease",
             extra={
@@ -308,4 +301,162 @@ async def release_request_lease(
             }
         )
 
+        raise
+
+
+
+
+
+# function to verify request lease
+async def verify_request_lease(
+    *,
+    db: AsyncSession,
+    tenant_id: UUID,
+    request_id: UUID,
+    processing_token: str
+) -> CargoRequest:
+    """
+    Verify that the current worker still owns an active lease.
+
+    Locks the cargo request row until the current transaction
+    commits or rolls back.
+    """
+
+    try:
+        now = datetime.now(timezone.utc)
+
+        statement = (
+            select(CargoRequest)
+            .where(
+                CargoRequest.tenant_id == tenant_id,
+                CargoRequest.request_id == request_id,
+                CargoRequest.processing_token == processing_token,
+                CargoRequest.processing_lease_expires_at > now
+            )
+            .with_for_update()
+        )
+
+        result = await db.execute(statement)
+        cargo_request = result.scalar_one_or_none()
+
+        if cargo_request is None:
+            logger.warning(
+                "Cargo request lease verification failed",
+                extra={
+                    "tenant_id": tenant_id,
+                    "request_id": request_id
+                }
+            )
+
+            raise CargoRequestLeaseLostError("Cargo request processing lease is no longer valid.")
+
+        return cargo_request
+
+    except CargoRequestLeaseLostError:
+        raise
+
+    except Exception:
+        logger.exception(
+            "Failed to verify cargo request lease",
+            extra={
+                "tenant_id": tenant_id,
+                "request_id": request_id
+            }
+        )
+        raise
+
+
+
+
+
+# function to get cargo message by idempotency key
+async def get_cargo_message_by_idempotency_key(
+    *,
+    db: AsyncSession,
+    tenant_id: UUID,
+    request_id: UUID,
+    idempotency_key: str
+) -> Optional[CargoMessage]:
+    """
+    Retrieve an existing customer message using its
+    idempotency key.
+    """
+    
+    try:
+        statement = (
+            select(CargoMessage)
+            .where(
+                CargoMessage.tenant_id == tenant_id,
+                CargoMessage.request_id == request_id,
+                CargoMessage.idempotency_key == idempotency_key,
+                CargoMessage.role == "user"
+            )
+        )
+
+        result = await db.execute(statement)
+        message = result.scalar_one_or_none()
+
+        if message:
+            logger.info(
+                "Existing idempotent cargo message found",
+                extra={
+                    "tenant_id": tenant_id,
+                    "request_id": request_id,
+                    "message_id": message.message_id,
+                    "sequence_number": message.sequence_number
+                }
+            )
+
+        return message
+
+    except Exception:
+        logger.exception(
+            "Failed to retrieve idempotent cargo message",
+            extra={
+                "tenant_id": tenant_id,
+                "request_id": request_id
+            }
+        )
+        raise
+
+
+
+
+
+# function to retrieve assistant message response
+async def get_assistant_response_for_message(
+    *,
+    db: AsyncSession,
+    tenant_id: UUID,
+    request_id: UUID,
+    customer_message: CargoMessage
+) -> Optional[CargoMessage]:
+    """
+    Retrieve the assistant response immediately following
+    a customer message.
+    """
+
+    try:
+        statement = (
+            select(CargoMessage)
+            .where(
+                CargoMessage.tenant_id == tenant_id,
+                CargoMessage.request_id == request_id,
+                CargoMessage.role == "assistant",
+                CargoMessage.sequence_number == customer_message.sequence_number + 1
+            )
+        )
+
+        result = await db.execute(statement)
+        return result.scalar_one_or_none()
+
+    except Exception:
+        logger.exception(
+            "Failed to retrieve assistant response",
+            extra={
+                "tenant_id": tenant_id,
+                "request_id": request_id,
+                "customer_message_id": customer_message.message_id
+            }
+        )
         raise

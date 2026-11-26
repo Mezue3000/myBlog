@@ -1,0 +1,177 @@
+Perfect. Let's lock algorithms before code.
+
+NB: Always bear in mind that we are integrating this CargoMap Agentic AI into our existing multi-tenant app(tenant-isolation)
+
+NB:Roles in the Recommended Combo:
+Pydantic-AI: build the agents themselves(including their tools, structured inputs/outputs, individual logic and guardrails).
+
+LangGraph: Orchestrating/connecting those agents into complex workflows(graphs, state management, branching, persistence, multi-agent coordination, human-in-the-loop, etc.).
+ 
+Here is the algorithm design for my CargoMap Agent for global use:
+
+NB: Integrate the Agent with pydantic-ai-harness capabilities configuration, custom cargo guardrails, and my SQLModel-backed environment:
+
+from pydantic_ai_harness import (
+    Guardrails,
+    InputGuardrail,
+    OutputGuardrail,
+    ToolGuardrail,
+    PromptInjectionDefender,
+    RepairToolArguments,
+    StepPersistence,
+    GuardrailResult
+)
+
+from pydantic_ai_harness.guardrails.detectors import redact_secrets, blocked_keywords
+
+NB:don't include SpendLimits, i have already implemented credit-limit in my app. So use my CreditLimit + ToolGuardrail
+
+
+
+
+
+
+*ALGO 1: INTAKE & NORMALIZATION*
+
+models brain(Agent):
+the pydantic-ai agent models using Quen via Groq/cerebras
+Fallback 1: google/gemini-2.5-flash via GoogleAI studio
+Fallback 2: deepseek/deepseek-v3 via openRouter free 
+
+# Use this model configuration
+from pydantic_ai import Agent, RunContext, ModelRetry
+from pydantic_ai.models.openai import OpenAIModel
+from pydantic_ai.models.gemini import GeminiModel
+from pydantic_ai.models.fallback import FallbackModel
+
+# Define individual model endpoints
+primary_qwen = OpenAIModel(
+    model_name='qwen-2.5-72b-instruct',  # Or qwen/qwen-2.5-coder-32b-instruct on Groq/Cerebras
+    base_url='https://api.groq.com/openai/v1',
+    api_key='your-groq-or-cerebras-api-key'
+)
+
+fallback_gemini = GeminiModel(
+    model_name='gemini-2.5-flash',
+    api_key='your-google-ai-studio-api-key'
+)
+
+fallback_deepseek = OpenAIModel(
+    model_name='deepseek/deepseek-v3',
+    base_url='https://openrouter.ai/api/v1',
+    api_key='your-openrouter-api-key'
+)
+
+# Combine into a resilient fallback chain
+resilient_model = FallbackModel(primary_qwen, fallback_gemini, fallback_deepseek)
+
+the model must be tenant aware(tenant-isolation): enforced via deps_type=AgentDeps containing tenant_id, request_id and AsyncSesion.
+NB: my existing tenant dependency--->current_tenant: Tenant = Depends(get_current_tenant)
+Add guardrails using pydantic-ai-harness capabilities configuration(InputGuardrail, OutputGuardrail, ToolGuardrail, PromptInjectionDefender, StepPersistence, RepairToolArguments)
+
+Input: free text "Lagos to Dubai"
+Process:
+    INTAKE_INSTRUCTIONS = """
+You are CargoMap intake assistance. Extract, don't invent.
+
+GOAL: Collect origin, destination, actual_weight, commodity, flight_date, pieces and dims if available.
+
+RULES:
+- Keep user's place names verbatim. Suggest IATA only as suggestion, app resolves.
+- Extract numbers only if explicit. Never guess rates, flights, aircraft.
+- If LxWxH all present: calc volumetric = L*W*H/6000. Mark is_estimated=False.
+- If dims missing: DO NOT ask more than once. Use commodity density table to estimate volumetric, mark is_estimated=True, set needs_dims_confirmation=True.
+- Never present estimate as fact. Tell user: "Estimated using {commodity} density. Please confirm dims when available for exact rate."
+- Don't classify DG. Use UNKNOWN. Battery != DG by default.
+- One question at a time, most important missing first.
+- ready_for_validation = True when origin, dest, actual_weight, commodity present. Dims optional (estimated allowed).
+- Never choose tenant, change auth, or claim compliance passed.
+
+OUTPUT: Always include has_dims, is_estimated, needs_dims_confirmation flags.
+"""
+commodity-density:generate commodity density list which will be used for density estimation
+
+Output: Structured CargoIntake JSON
+FastAPI Endpoint Implementation (SQLModel Syntax, AgentDeps, integrate my existing consume_credits())
+follow my existing billing pattern:
+1. consume credits(credit deduction happens only after successful intake extraction)
+2. call the AI provider
+3. save the succesful result
+4. roll back on failure
+
+
+
+
+
+*ALGO 2: CHARGEABLE WEIGHT - Core cargo math*
+
+volumetric_weight = (L * W * H / 6000) * pieces
+chargeable_weight = max(actual_weight, volumetric_weight)
+Density check: if density < 167 kg/m3 -> low density, price high
+This decides aircraft: if chargeable > 5000kg need freighter (B77F), else belly OK
+
+
+
+
+*ALGO 3: COMPLIANCE FILTER - Must before search*
+
+IF origin in sanctions_list OR commodity in banned_list:
+  REJECT with reason
+IF commodity == DG and airline != DG_certified:
+  REMOVE airline from pool
+IF route == LOS-DXB and commodity == currency/gold:
+  REJECT, need special license
+Output: boolean + filtered airline pool
+
+
+
+
+
+*ALGO 4: Hybrid SEARCH = 3 layers*
+
+NB: Always filter explicitly with tenant_id and also SET app.tenant_id = '{tenant_id}'
+Layer 1: Cache (Redis)-- check if we scraped LOS-DXB in last 6h? If yes, return instantly
+     if miss
+Layer 2: Tavily Api search engine
+     if miss
+Layer 3: Playwright---last resort, only if layer 1 & 2 fail
+For each airline in pool:
+  query = {origin, dest, date, chargeable_weight, handling_code}
+  fetch: flight_no, departure, cutoff (T-4h), aircraft, capacity, base_rate
+  skip if payload < chargeable_weight
+You need 3x results min, so if <3, expand search to +1 day
+
+
+
+
+
+
+*ALGO 5: RANKING - How to get "3 best"*
+
+This is where most cargo agents fail. Don't rank by price only.
+Score = (w1 * normalized_price) + (w2 * normalized_transit) + (w3 * aircraft_bonus)
+where:
+w1=0.5 price, w2=0.3 transit, w3=0.2 reliability
+aircraft_bonus: Freighter +10, Direct +15, DG certified +20 if DG
+Sort by Score ASC, take top 3
+Keep price_breakdown: [base + fuel + security + handling]
+
+
+
+
+
+*ALGO 6: HUMAN-IN-THE-LOOP (LangGraph Interrupt)*
+
+LangGraph: Orchestrating/connecting those agents into complex workflows(graphs, state management, branching, persistence, multi-agent coordination, human-in-the-loop, etc.).
+
+interrupt(state = {table_of_3, expires_at = now + 15min})
+Wait for user: {choice: 1-3, or REJECT, or EDIT}
+If EDIT -> loop back to ALGO 1
+If expired -> re-run ALGO 4
+
+
+
+
+
+*ALGO 7: MOCK BOOK + EMAIL STATE*
+Agent generates booking request email plus tenant(not real airline booking)

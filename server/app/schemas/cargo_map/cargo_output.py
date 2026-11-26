@@ -11,6 +11,7 @@ from uuid import UUID
 
 # cargo ouput schema
 class CargoIntakeOutput(BaseModel):
+
     model_config = ConfigDict(extra="forbid")
 
     cargo: CargoIntakeInput
@@ -25,15 +26,19 @@ class CargoIntakeOutput(BaseModel):
 
     # intake workflow
     ready_for_validation: bool = False
-    missing_fields: List[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
     next_question: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_intake(self):
+
+        cargo = self.cargo
+
+        # dimensions must be complete
         dimensions = [
-            self.cargo.length,
-            self.cargo.width,
-            self.cargo.height
+            cargo.length,
+            cargo.width,
+            cargo.height
         ]
 
         supplied_dimensions = sum(
@@ -41,7 +46,6 @@ class CargoIntakeOutput(BaseModel):
             for value in dimensions
         )
 
-        # dimensions must be complete
         if supplied_dimensions not in (0, 3):
             raise ValueError(
                 "Length, width and height must be "
@@ -50,31 +54,28 @@ class CargoIntakeOutput(BaseModel):
 
         # dimension flag must match extracted dimensions
         if self.has_dims != (supplied_dimensions == 3):
-            raise ValueError(
-                "has_dims does not match the supplied dimensions."
-            )
+            raise ValueError("has_dims does not match the supplied dimensions.")
 
-        # cannot have actual and estimated dimensions simultaneously
+        # estimated dimensions cannot be marked as actual
         if self.is_volumetric_estimated and self.has_dims:
             raise ValueError(
                 "Estimated dimensions cannot be marked "
                 "as actual dimensions."
             )
 
+        # estimated dimensions require confirmation
         if (
             self.is_volumetric_estimated
             and not self.needs_dims_confirmation
         ):
-            raise ValueError(
-                "Estimated dimensions require confirmation."
-            )
+            raise ValueError("Estimated dimensions require confirmation.")
 
-        # readiness requirements from ALGO 1
+        # required intake fields
         required_fields_present = all([
-            self.cargo.origin,
-            self.cargo.dest,
-            self.cargo.actual_weight is not None,
-            self.cargo.commodity
+            cargo.origin,
+            cargo.dest,
+            cargo.actual_weight is not None,
+            cargo.commodity
         ])
 
         if self.ready_for_validation != required_fields_present:
@@ -84,15 +85,3 @@ class CargoIntakeOutput(BaseModel):
             )
 
         return self
-
-
-
-
-
-
-
-
-
-
-
-

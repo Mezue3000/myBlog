@@ -39,7 +39,7 @@ from guard import SecurityMiddleware
 from app.cores.security import security_config
 from starlette.middleware.sessions import SessionMiddleware
 from app.cruds.stripe import billing, webhook
-
+from app.cruds.cargo_map import algorithm1
 
 
 
@@ -116,3 +116,4 @@ app.include_router(members_router.router, prefix="/v1")
 app.include_router(api.router, prefix="/v1")
 app.include_router(billing.router, prefix="/v1")
 app.include_router(webhook.router, prefix="/v1")
+app.include_router(algorithm1.router, prefix="/v1")

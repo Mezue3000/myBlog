@@ -1,6 +1,6 @@
 # import dependencies
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Optional, Literal
+from typing import Optional, Literal, Any
 from uuid import UUID
 from datetime import datetime
 
@@ -8,13 +8,26 @@ from datetime import datetime
 
 
 
-# cargo message create schema
-class CargoMessageCreate(BaseModel):
-
+# cargo message request schema
+class CargoMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(min_length=1, max_length=10000)
-    idempotency_key: Optional[str] = Field(default=None, max_length=100)
+    request_id: Optional[UUID] = None
+    message: str = Field(min_length=1, max_length=4000)
+
+
+
+
+
+# response schema
+class CargoMessageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+    message: str
+    status: str
+    intake_status: str
+    validation: Optional[dict[str, Any]] = None
 
 
 
@@ -28,7 +41,7 @@ class CargoMessageRead(BaseModel):
     message_id: int
     request_id: UUID
     role: Literal["user", "assistant"]
-    content: str
+    message: str
     sequence_number: int
     message_metadata: Optional[dict] = None
     created_at: datetime
@@ -42,4 +55,4 @@ class CargoMessageUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(min_length=1, max_length=4000)
+    message: str = Field(min_length=1, max_length=4000)
