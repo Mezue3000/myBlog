@@ -618,10 +618,12 @@ class CargoRequest(SQLModel, TenantScopedMixin, table=True):
         back_populates="cargo_request",
         cascade_delete=True
     )
-    
+
+    calculations: list["CargoCalculation"] = Relationship(back_populates="cargo_request")
+
     __table_args__ = (
         Index("ix_cargo_route_date", "origin", "dest", "flight_date"),
-        Index("ix_cargo_tenant_status", "tenant_id", "status"),
+        Index("ix_cargo_tenant_status", "tenant_id", "status")
     )
 
 
@@ -708,6 +710,75 @@ class CargoMessage(SQLModel, TenantScopedMixin, table=True):
     # create relationship
     cargo_request: "CargoRequest" = Relationship(back_populates="messages")
 
+
+
+
+
+# cargo calclation model
+class CargoCalculation(SQLModel, TenantScopedMixin, table=True):
+
+    __tablename__ = "cargo_calculations"
+
+    __table_args__ = (
+        Index(
+            "ix_cargo_calculations_tenant_request",
+            "tenant_id",
+            "request_id",
+        ),
+    )
+    
+    calculation_id: Optional[int] = Field(default=None, primary_key=True)
+    
+    # add foreign key
+    request_id: UUID = Field(
+        foreign_key="cargo_requests.request_id",
+        nullable=False,
+        index=True
+    )
+
+    # calculation inputs (snapshots)
+    actual_weight_kg: float = Field(gt=0, nullable=False)
+    pieces: int = Field(gt=0, nullable=False)
+    length_cm: Optional[float] = Field(default=None, gt=0)
+    width_cm: Optional[float] = Field(default=None, gt=0)
+    height_cm: Optional[float] = Field(default=None, gt=0)
+
+    # calculation status
+    calculation_status: str = Field(
+        default="INCOMPLETE",
+        nullable=False,
+        index=True
+    )
+
+    # weight calculations
+    volumetric_weight_kg: Optional[float] = Field(default=None, ge=0)
+    chargeable_weight_kg: Optional[float] = Field(default=None, gt=0)
+
+    # volume and density calculations
+    volume_m3: Optional[float] = Field(default=None, gt=0)
+    density_kg_m3: Optional[float] = Field(default=None, gt=0)
+    density_classification: Optional[str] = Field(default=None)
+
+    # aircraft selection
+    aircraft_category: Optional[str] = Field(default=None)
+    recommended_aircraft: Optional[str] = Field(default=None)
+    requires_freighter: Optional[bool] = Field(default=None)
+    aircraft_selection_reason: Optional[str] = Field(default=None)
+
+    # missing calculation inputs
+    missing_inputs: list[str] = Field(
+        default_factory=list,
+        sa_type=JSON,
+        nullable=False
+    )
+
+    # algorithm version
+    algorithm_version: str = Field(default="algo2_v1", nullable=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), nullable=False)
+    
+    # add relationship
+    cargo_request: Optional["CargoRequest"] = Relationship(back_populates="calculations")
+    
 
 
 
@@ -824,3 +895,4 @@ FlightOption.model_rebuild()
 CargoBooking.model_rebuild()
 FlightCache.model_rebuild()
 CargoMessage.model_rebuild()
+CargoCalculation.model_rebuild()

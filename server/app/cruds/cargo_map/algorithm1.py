@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.utility.platform.database import get_db
 from app.models import Tenant
 from app.utility.tenant.tenant_router import get_current_tenant
-from app.schemas.cargo_map.cargo_message import CargoMessageRequest, CargoMessageResponse
+from server.app.schemas.cargo_map.algorithm1.cargo_message import CargoMessageRequest, CargoMessageResponse
 from app.services.cargo_map.algorithm1.cargo_intake_service import (
     CargoRequestNotFoundError,
     CargoRequestBusyError,
