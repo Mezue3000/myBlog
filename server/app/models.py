@@ -602,7 +602,7 @@ class CargoRequest(SQLModel, TenantScopedMixin, table=True):
         back_populates="cargo_request",
         sa_relationship_kwargs={
             "cascade": "all, delete-orphan",
-            "lazy": "selectin",
+            "lazy": "selectin"
         },
     )
 
@@ -610,7 +610,7 @@ class CargoRequest(SQLModel, TenantScopedMixin, table=True):
         back_populates="cargo_request",
         sa_relationship_kwargs={
             "uselist": False,
-            "lazy": "selectin",
+            "lazy": "selectin"
         },
     )
     

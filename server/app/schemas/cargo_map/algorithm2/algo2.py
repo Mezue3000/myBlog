@@ -1,6 +1,8 @@
 # import dependencies
 from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from uuid import UUID
+from datetime import datetime
 
 
 
@@ -105,4 +107,67 @@ class CargoCalculationOutput(BaseModel):
                 raise ValueError("Incomplete calculations cannot contain final calculation results.")
 
         return self
-   
+    
+    
+    
+    
+    
+# cargo calculation read schema
+class CargoCalculationRead(BaseModel):
+    """API representation of a persisted cargo calculation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    request_id: UUID
+    tenant_id: UUID
+
+    # input snapshot
+    actual_weight_kg: float
+    pieces: int
+
+    length_cm: Optional[float] = None
+    width_cm: Optional[float] = None
+    height_cm: Optional[float] = None
+
+    # calculation status
+    calculation_status: Literal["COMPLETED", "INCOMPLETE"]
+
+    # weight results
+    volumetric_weight_kg: Optional[float] = None
+    chargeable_weight_kg: Optional[float] = None
+
+    # volume and density
+    volume_m3: Optional[float] = None
+    density_kg_m3: Optional[float] = None
+    density_classification: Optional[Literal["LOW_DENSITY", "NORMAL_DENSITY"]] = None
+       
+    # aircraft selection
+    aircraft_category: Optional[Literal["BELLY", "FREIGHTER"]] = None
+    recommended_aircraft: Optional[str] = None
+    requires_freighter: Optional[bool] = None
+    aircraft_selection_reason: Optional[str] = None
+
+    # missing inputs
+    missing_inputs: list[str] = Field(default_factory=list)
+
+    # algorithm version
+    algorithm_version: str
+
+    # timestamp
+    created_at: datetime
+
+
+
+
+
+# cargo calculation history schema
+class CargoCalculationHistory(BaseModel):
+    """Paginated cargo calculation history."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+    items: list[CargoCalculationRead]
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)
+    total: int = Field(ge=0)
